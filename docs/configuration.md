@@ -252,7 +252,7 @@ Cette section couvre les clés qui pilotent les calculs partagés entre tous les
 
 **`HIDE_ENQUETE_FLAT_BONUS`** (= 4), **`HIDE_DEFENCE_FLAT_BONUS`** (= 1) — Bonus plats ajoutés à `enquete_val` et `defence_val` quand l'agent choisit l'action `hide`. L'action « se cacher » renforce la défense de l'agent et complique sa détection par les enquêtes ennemies (la valeur d'enquête sert alors de résistance, pas d'investigation), au prix de ne pas attaquer ce tour.
 
-**`DEFEND_LOCATION_DEFENCE_FLAT_BONUS`** (= 1) — Bonus plat ajouté à `defence_val` quand l'agent choisit `defend_location`. Défendre un lieu est une action de défense **passive** : l'agent ne tire pas de dé, il reçoit `PASSIVEVAL` plus ce bonus, ce qui rend la défense d'une place forte fiable plutôt qu'aléatoire. Le nom de la clé suit le gabarit `{ACTION}_{AXE}_FLAT_BONUS` que `calculateVals` construit ; une clé absente vaut zéro, ce qui est le cas de toutes les autres combinaisons action/axe.
+**`DEFEND_LOCATION_DEFENCE_FLAT_BONUS`** (= 0) — Bonus plat ajouté à `defence_val` quand l'agent choisit `defend_location`. Défendre un lieu est une action de défense **passive** : l'agent ne tire pas de dé, il reçoit `PASSIVEVAL` plus ce bonus, ce qui rend la défense d'une place forte fiable plutôt qu'aléatoire. À 0, défendre un lieu ne renforce pas l'agent : le bonus s'ajouterait à celui de zone tenue (`DEFENCE_ZONE_BONUS`) et à la riposte. TestConfig le fixe à 1. Le nom de la clé suit le gabarit `{ACTION}_{AXE}_FLAT_BONUS` que `calculateVals` construit ; une clé absente vaut zéro, ce qui est le cas de toutes les autres combinaisons action/axe.
 
 #### Listes d'actions actives et passives
 

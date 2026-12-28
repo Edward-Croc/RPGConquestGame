@@ -1,6 +1,7 @@
 "name","value","description"
 "MINROLL","3","Minimum dice roll (test: fixed at 3)"
 "MAXROLL","3","Maximum dice roll (test: fixed at 3)"
+"DEFEND_LOCATION_DEFENCE_FLAT_BONUS","1","Flat defence bonus of defend_location (test: 1, so the bonus mechanic stays covered)"
 "basePowerNames","'Focused Mind'","base discipline available to all factions for recruitment"
 "age_discipline","{""age"": [""2""]}","Discipline teach gating: extra slot at age >= 2"
 "age_transformation","{""action"": ""check""}","Transform UI gate (must equal 'check' to render)"
