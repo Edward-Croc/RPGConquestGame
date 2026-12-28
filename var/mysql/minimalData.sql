@@ -50,7 +50,7 @@ VALUES
     ('DEFENCE_ZONE_BONUS', 1, 'Bonus à la valeur défense si le worker est dans une zone contrôlée'),
     ('HIDE_ENQUETE_FLAT_BONUS', 4, 'Bonus to the investigate value if the worker is using hide'),
     ('HIDE_DEFENCE_FLAT_BONUS', 1, 'Bonus to the investigate value if the worker is using hide'),
-    ('DEFEND_LOCATION_DEFENCE_FLAT_BONUS', 1, 'Bonus to the investigate value if the worker is using defend_location'),
+    ('DEFEND_LOCATION_DEFENCE_FLAT_BONUS', 0, 'Bonus to the defence value if the worker is using defend_location'),
     -- passive, investigate, attack, claim, captured, dead, trace, defend_location, attack_location
     ('investigateActionsList', '''passive'',''investigate'',''defend_location''', 'Action choices that actually run investigation against enemy workers (filter inside investigateMechanic). Distinct from passive/active*InvestigateActions which only pick D6-vs-PASSIVEVAL for enquete_val computation.'),
     ('passiveInvestigateActions', '''passive'',''attack'',''captured'',''hide'',''attack_location'',''defend_location''', 'Liste of passive investigation actions'),
