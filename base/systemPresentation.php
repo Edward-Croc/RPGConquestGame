@@ -40,6 +40,9 @@ $cappedBonus = function (string $multiplierKey, string $capKey, string $unit) us
 };
 // Actions this scenario's modes do not offer are never named to the players.
 $unavailableActions = array_merge($agentLocationAttack ? [] : ['attack_location', 'defend_location'], $claimEnabled ? [] : ['claim']);
+// In claimMode influence, whether hiding helps to hold a zone without helping to take one.
+$hideHoldsOnly = !str_contains((string) getConfig($gameReady, 'influenceClaimActionsList'), "'hide'")
+    && str_contains((string) getConfig($gameReady, 'influenceZoneDefenceActionsList'), "'hide'");
 // Joins « a, b et c » the way the guide's sentences need it.
 $joinWithAnd = function (array $parts): string {
     $last = array_pop($parts);
@@ -288,6 +291,10 @@ Vous <strong>choisissez</strong> aussi l'action de chaque agent, mais rien n'en 
 <ul>
   <li>La <strong>carte</strong> se déplie en haut de la page.</li>
   <li>Chaque <?= htmlspecialchars($zoneType) ?> montre la <strong>bannière</strong> qui y est levée, et l'étiquette <strong>Sous notre contrôle</strong> quand il est à vous.</li>
+  <?php if ($claimMode === 'influence') { ?>
+  <li><strong>Notre influence</strong> donne la vôtre dans ce <?= htmlspecialchars($zoneType) ?>, telle que vos agents la font en ce moment. Celle des autres factions reste inconnue.</li>
+  <li>Quand le <?= htmlspecialchars($zoneType) ?> est à vous, vous pouvez y <strong>changer la bannière</strong>, une seule fois par <?= htmlspecialchars($timeValue) ?>.</li>
+  <?php } ?>
   <li>Échanger un <?= htmlspecialchars($zoneType) ?> avec une autre faction se négocie… puis se demande à l'orga.</li>
 </ul>
 <?= guideCaptureFigure($captureSet, 'zone', 'Un ' . $zoneType . ' déplié') ?>
@@ -382,6 +389,20 @@ La revendication réussit si l'écart atteint <strong><?= $configInt('claimDiff'
 <?php } ?>
 <p>Vous choisissez au nom de qui le <?= htmlspecialchars($zoneType) ?> est revendiqué : la bannière levée peut être celle d'une autre faction, ou aucune.
 La faction qui tient vraiment le <?= htmlspecialchars($zoneType) ?> reste la vôtre.</p>
+</details>
+<?php } elseif ($claimMode === 'influence') { ?>
+<details>
+<summary><strong>L'influence et le contrôle d'un <?= htmlspecialchars($zoneType) ?></strong></summary>
+<p>Aucun agent n'a besoin de revendiquer : à chaque fin de <?= htmlspecialchars($timeValue) ?>, après les combats, on compte l'<strong>influence</strong> de chaque faction présente dans le <?= htmlspecialchars($zoneType) ?>. Elle additionne :</p>
+<ul>
+  <li>vos agents : <?= $cappedBonus('baseClaimAddWorkers', 'maxBonusClaimWorkers', 'par agent') ?> ;</li>
+  <li>vos lieux : <?= $cappedBonus('baseClaimAddOwnedLocations', 'maxBonusClaimOwnedLocations', 'par lieu') ?>, et +<?= $configInt('influenceBaseBonus') ?> de plus pour une <?= htmlspecialchars($baseName) ?> ;</li>
+  <li>votre bannière : +<?= $configInt('influenceBannerBonus') ?> si elle flotte sur le <?= htmlspecialchars($zoneType) ?> ;</li>
+  <li>le contrôle : +<?= $configInt('influenceHolderBonus') ?> si vous tenez déjà le <?= htmlspecialchars($zoneType) ?>.</li>
+</ul>
+<p>Pour prendre un <?= htmlspecialchars($zoneType) ?>, il faut y avoir l'influence la plus forte, atteindre au moins <strong><?= $configInt('influenceMinimum') ?></strong>, et dépasser celle de la faction qui le tient d'au moins <strong><?= $configInt('claimDiff') ?></strong>. À égalité entre prétendants, rien ne change.
+<?php if ($hideHoldsOnly) { ?>Un agent caché aide à garder un <?= htmlspecialchars($zoneType) ?>, mais ne compte pas pour en prendre un.<?php } ?></p>
+<p>Une prise ne change pas la bannière et n'est annoncée à personne. La faction qui tient le <?= htmlspecialchars($zoneType) ?> peut y lever la sienne, celle d'une autre faction, ou aucune, une seule fois par <?= htmlspecialchars($timeValue) ?>.</p>
 </details>
 <?php } ?>
 

@@ -326,7 +326,7 @@ function getLocationsArray(PDO $pdo): array|null
  * Recompute zones.calculated_defence_val for every zone.
  * Dispatches on claimMode:
  * - 'worker': SQL formula (z.defence_val + COUNT of holder's active workers).
- * - 'worker_leader': calculateControllerValue('ZoneDefence', ...) per zone.
+ * - 'worker_leader' and 'influence': calculateControllerValue('ZoneDefence', ...) per zone.
  * - any other value: no-op (echoes "not supported, skipped" and returns true).
  *
  * @param PDO $pdo : database connection
@@ -344,12 +344,12 @@ function recalculateZoneDefence(PDO $pdo, array $mechanics): bool
 
     echo '<div> <p> <h3> Calculate zone defense values: </h3> ';
 
-    if (!in_array($mode, ['worker', 'worker_leader'], true)) {
+    if (!in_array($mode, ['worker', 'worker_leader', 'influence'], true)) {
         echo "Mode '".htmlspecialchars((string)$mode)."' not supported, skipped</p></div>";
         return true;
     }
 
-    if ($mode === 'worker_leader') {
+    if ($mode !== 'worker') {
         try {
             $zStmt = $pdo->prepare("SELECT id, holder_controller_id FROM {$prefix}zones");
             $zStmt->execute();
@@ -363,10 +363,10 @@ function recalculateZoneDefence(PDO $pdo, array $mechanics): bool
                 $uStmt->execute();
             }
         } catch (PDOException $e) {
-            game_error_log(__FUNCTION__, 'worker_leader recompute failed', ['error' => $e->getMessage()]);
+            game_error_log(__FUNCTION__, $mode . ' recompute failed', ['error' => $e->getMessage()]);
             return false;
         }
-        echo 'DONE (worker_leader) </p></div>';
+        echo 'DONE (' . $mode . ') </p></div>';
         return true;
     }
 
@@ -520,10 +520,21 @@ function calculateControllerValue(PDO $pdo, string $type, int $zone_id, int|null
     $zoneStmt->execute([':zone_id' => $zone_id]);
     $zone = $zoneStmt->fetch(PDO::FETCH_ASSOC);
 
+    // In claimMode influence, taking and holding a zone count presence their own way.
+    $isInfluence = in_array($type, ['Claim', 'ZoneDefence'], true) && getConfig($pdo, 'claimMode') === 'influence';
+
     if ($controller_id !== null) {
         // Holders & Claimers
         if ($zone) {
-            if ($type === 'Claim') {
+            if ($isInfluence) {
+                if ($zone['claimer_controller_id'] == $controller_id) {
+                    $value += (int) getConfig($pdo, 'influenceBannerBonus');
+                }
+                if ($type === 'ZoneDefence' && $zone['holder_controller_id'] == $controller_id) {
+                    $value += (int) getConfig($pdo, 'influenceHolderBonus');
+                }
+                game_error_log(__FUNCTION__, sprintf('%s (+banner and holder) : %d', $type, $value), [], 'debug');
+            } elseif ($type === 'Claim') {
                 if ($zone['claimer_controller_id'] == $controller_id && $zone['holder_controller_id'] != $controller_id) {
                     $vrBonus = (int) getConfig($pdo, 'claimVisibleToRealBonus');
                     $value += $vrBonus;
@@ -581,6 +592,10 @@ function calculateControllerValue(PDO $pdo, string $type, int $zone_id, int|null
         game_error_log(__FUNCTION__, sprintf('maxWorkerBonus : %d', $maxWorkerBonus), [], 'debug');
         if ($workerMultiplier !== 0) {
             $active_actions = "'".implode("','", ACTIVE_ACTIONS)."'";
+            if ($isInfluence) {
+                $defaultActions = $type === 'Claim' ? array_values(array_diff(ACTIVE_ACTIONS, ['hide'])) : ACTIVE_ACTIONS;
+                $active_actions = validateActionChoiceListForSql(getConfig($pdo, "influence{$type}ActionsList"), ACTIVE_ACTIONS, $defaultActions);
+            }
             $sql = sprintf('
                 SELECT COUNT(w.id) AS worker_count
                 FROM %1$sworkers w
@@ -616,18 +631,22 @@ function calculateControllerValue(PDO $pdo, string $type, int $zone_id, int|null
             $ownedMultiplier = floatval(getConfig($pdo, "base{$type}AddOwnedLocations"));
             $maxOwnedBonus = (int)getConfig($pdo, "maxBonus{$type}OwnedLocations");
             if ($ownedMultiplier !== 0) {
-                $ownedSql = "SELECT COUNT(*) AS n FROM {$prefix}locations
+                $ownedSql = "SELECT COUNT(*) AS n, SUM(CASE WHEN is_base THEN 1 ELSE 0 END) AS bases FROM {$prefix}locations
                     WHERE controller_id = :controller_id AND zone_id = :zone_id";
                 $ownedStmt = $pdo->prepare($ownedSql);
                 $ownedStmt->bindParam(':controller_id', $controller_id, PDO::PARAM_INT);
                 $ownedStmt->bindParam(':zone_id', $zone_id, PDO::PARAM_INT);
                 $ownedStmt->execute();
-                $owned_count = (int)($ownedStmt->fetch(PDO::FETCH_ASSOC)['n'] ?? 0);
+                $owned = $ownedStmt->fetch(PDO::FETCH_ASSOC);
+                $owned_count = (int)($owned['n'] ?? 0);
                 $ownedBonus = ceil($owned_count * $ownedMultiplier);
                 if ($maxOwnedBonus > 0) {
                     $ownedBonus = min($ownedBonus, $maxOwnedBonus);
                 }
                 $value += $ownedBonus;
+                if ($isInfluence) {
+                    $value += (int)($owned['bases'] ?? 0) * (int) getConfig($pdo, 'influenceBaseBonus');
+                }
                 game_error_log(__FUNCTION__, sprintf('%s (+owned_locations) : %d', $type, $value), [], 'debug');
             }
         }
@@ -635,7 +654,7 @@ function calculateControllerValue(PDO $pdo, string $type, int $zone_id, int|null
         // Supporting-agents bonus max(0, COUNT(workers in zone) - 1) × multiplier.
         // Rewards co-agents beyond the leader; only co-action workers count here.
         $supportMultiplier = floatval(getConfig($pdo, "base{$type}AddSupporting")) ?? 0;
-        if ($supportMultiplier !== 0) {
+        if (!$isInfluence && $supportMultiplier !== 0) {
             $supportAction =  null;
             $supportOnNth = 0;
             switch ($type) { // 'claim' or ZoneDefence
@@ -1393,4 +1412,59 @@ function applyZoneRuleAdjacent(PDO $pdo, string $adjacent_zones_csv, string $con
         }
     }
     return $total;
+}
+
+/**
+ * Change the banner of a zone at its holder's request, once per turn and per zone.
+ * Asking for the banner already in place writes nothing and leaves the change available.
+ *
+ * @param PDO $pdo : database connection
+ * @param int $zone_id : zone whose banner changes
+ * @param int $controller_id : controller asking for the change
+ * @param int|null $banner_controller_id : controller whose banner is raised, NULL for no banner
+ *
+ * @return string : 'changed', 'same', 'already_changed', 'not_holder' or 'error'
+ */
+function setZoneBanner(PDO $pdo, int $zone_id, int $controller_id, int|null $banner_controller_id): string
+{
+    // $GLOBALS['DEBUG_LOG_SECTIONS'][] = __FUNCTION__;  // uncomment to log DEBUG events from this function
+    game_error_log(__FUNCTION__, 'START with zone_id : ' . $zone_id, ['controller_id' => $controller_id, 'banner_controller_id' => $banner_controller_id], 'debug');
+
+    $prefix = $_SESSION['GAME_PREFIX'];
+    $result = 'error';
+    try {
+        $turn_number = (int) getMechanics($pdo)['turncounter'];
+        $pdo->beginTransaction();
+        // Locks the zone, so two requests of the same turn cannot both change it.
+        $stmt = $pdo->prepare("SELECT claimer_controller_id, holder_controller_id, banner_turn FROM {$prefix}zones WHERE id = :zone_id FOR UPDATE");
+        $stmt->bindValue(':zone_id', $zone_id, PDO::PARAM_INT);
+        $stmt->execute();
+        $zone = $stmt->fetch(PDO::FETCH_ASSOC);
+        $currentBanner = empty($zone['claimer_controller_id']) ? null : (int) $zone['claimer_controller_id'];
+
+        if (!is_array($zone) || (int) $zone['holder_controller_id'] !== $controller_id) {
+            $result = 'not_holder';
+        } elseif ($currentBanner === $banner_controller_id) {
+            $result = 'same';
+        } elseif ($zone['banner_turn'] !== null && (int) $zone['banner_turn'] >= $turn_number) {
+            $result = 'already_changed';
+        } else {
+            $stmt = $pdo->prepare("UPDATE {$prefix}zones SET claimer_controller_id = :banner, banner_turn = :turn_number WHERE id = :zone_id");
+            $stmt->bindValue(':banner', $banner_controller_id, $banner_controller_id === null ? PDO::PARAM_NULL : PDO::PARAM_INT);
+            $stmt->bindValue(':turn_number', $turn_number, PDO::PARAM_INT);
+            $stmt->bindValue(':zone_id', $zone_id, PDO::PARAM_INT);
+            $stmt->execute();
+            $result = 'changed';
+        }
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        game_error_log(__FUNCTION__, 'banner change failed : ' . $e->getMessage(), ['zone_id' => $zone_id, 'controller_id' => $controller_id], 'error');
+        return 'error';
+    }
+
+    game_error_log(__FUNCTION__, 'DONE', ['result' => $result], 'debug');
+    return $result;
 }

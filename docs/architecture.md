@@ -747,7 +747,7 @@ avant les revendications du tour, alors que `getZoneStatusTexts()` la donne apr�
 | `ressources/action.php` | POST | don de ressource, en *post-redirect-get* pour qu'un rafraîchissement ne rejoue pas l'envoi |
 | `workers/new.php` | POST | « Garder ce candidat » (`keep_candidate_id`), en *post-redirect-get* |
 | `workers/management_candidates.php` | POST | « Régénérer » un candidat (orga seulement), en *post-redirect-get* |
-| `zones/action.php` | — | ne fait qu'inclure la vue |
+| `zones/action.php` | POST | `change_banner` (mode `influence`), en *post-redirect-get*. Un GET ne fait qu'inclure la vue |
 
 `controllers/action.php` déclare explicitement sa liste `$MUTATING_ACTIONS` et
 n'applique la garde de propriété qu'à celles-ci : une lecture reste possible sur
@@ -1266,21 +1266,18 @@ rédaction de cette carte.
 
 ### La revendication de zone
 
-`mechanics/claimMechanic.php` lit `claimMode` (`claimMechanic`) et ne reconnaît que deux
-valeurs, vérifiées par un `in_array(..., true)` strict : `worker` et
-`worker_leader`. Toute autre valeur — y compris un hypothétique `controller` —
-**n'est pas refusée par erreur mais absente de la liste** : la fonction affiche
-un message et sort sans toucher aux zones (`claimMechanic`). Il n'existe nulle part
-dans le code un mode « par contrôleur » : si le besoin apparaît un jour, c'est
-une troisième branche à écrire, pas un bug à corriger.
+`mechanics/claimMechanic.php` lit `claimMode` (`claimMechanic`) et reconnaît trois
+valeurs, vérifiées par un `in_array(..., true)` strict : `worker`, `worker_leader` et
+`influence`. Toute autre valeur **n'est pas refusée par erreur mais absente de la
+liste** : la fonction affiche un message et sort sans toucher aux zones.
 
-Les deux modes appellent chacun leur propre moteur de résolution, dispatché en
-`claimMechanic` :
+Chaque mode a son moteur de résolution, choisi dans `claimMechanic` :
 
 | Mode | Fonction | Granularité |
 |---|---|---|
 | `worker` | `claimByWorkerMath` | une résolution par **agent** ayant choisi `claim` |
 | `worker_leader` | `claimByWorkerLeaderMath` | une résolution par **groupe** (contrôleur × zone), portée par un agent meneur |
+| `influence` | `claimByInfluence` | une résolution par **zone**, sans agent ni action |
 
 **Mode `worker`.** La requête ordonne les revendicateurs par
 `z.id, wa.attack_val DESC` (`claimByWorkerMath`) — **sans clé tertiaire** : à `attack_val`
@@ -1317,7 +1314,23 @@ de soutien déjà appliqué par `recalculateZoneDefence` : un tenant ne
 pour ce tour, les groupes suivants qui passeraient aussi le seuil produisent
 quand même leurs rapports d'échec.
 
-**`claimer_controller_id` vs `holder_controller_id`.** Sur un succès, l'écriture
+**Mode `influence`.** `claimByInfluence` retient les factions présentes dans chaque zone
+par un agent actif ou un lieu, et compare leurs `calculateControllerValue('Claim', ...)`
+au `calculateControllerValue('ZoneDefence', ...)` du détenteur. La défense est relue à ce
+moment, et non prise dans `calculated_defence_val` : les assauts de lieux tombent entre
+les deux. Toutes les zones sont résolues avant la première écriture, puis écrites dans une
+transaction. `recalculateZoneDefence` passe ensuite une seconde fois, parce que la
+recherche du détenteur compare l'enquête à la défense du **nouveau** détenteur. Une
+`PDOException` fait échouer l'étape.
+
+Dans ce mode, seul `holder_controller_id` bouge en fin de tour. La bannière
+(`claimer_controller_id`) ne change que par `setZoneBanner`, appelée par le POST
+`change_banner` de `zones/action.php`. Elle verrouille la ligne de la zone (`FOR UPDATE`),
+vérifie que le demandeur la tient et que `banner_turn` est d'un tour antérieur, puis écrit
+la bannière et le tour ensemble. Redemander la bannière en place n'écrit rien et laisse le
+changement disponible.
+
+**`claimer_controller_id` vs `holder_controller_id`.** Dans les deux modes par agent, sur un succès, l'écriture
 (`claimMechanic`) fixe toujours `holder_controller_id` au contrôleur qui a
 effectivement gagné la zone (`$r['cid']`) — c'est la donnée de contrôle réel.
 `claimer_controller_id`, en revanche, est résolu par

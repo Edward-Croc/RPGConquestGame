@@ -102,9 +102,10 @@ function getControllerName(PDO $pdo, int $controller_id): string|null
  * @param int|null $selectedID : ID of the selected controller (optional)
  * @param string $field_name : name of the select field (default: 'controller_id')
  * @param bool $addEmptySpace : add an empty option at the top of the list (default: false)
+ * @param string $select_id : id attribute of the select field (default: 'controllerSelect')
  * @return string : HTML select field
  */
-function showControllerSelect(array|null $controllers, int|null $selectedID = null, string $field_name = 'controller_id', bool $addEmptySpace = false): string
+function showControllerSelect(array|null $controllers, int|null $selectedID = null, string $field_name = 'controller_id', bool $addEmptySpace = false, string $select_id = 'controllerSelect'): string
 {
     // $GLOBALS['DEBUG_LOG_SECTIONS'][] = __FUNCTION__;  // uncomment to log DEBUG events from this function
     game_error_log(__FUNCTION__, 'START with field_name : ' . $field_name, ['selectedID' => $selectedID, 'addEmptySpace' => $addEmptySpace, 'controllers_count' => is_array($controllers) ? count($controllers) : 0], 'debug');
@@ -131,13 +132,14 @@ function showControllerSelect(array|null $controllers, int|null $selectedID = nu
         '
         <div class="control for-select">
             <div class="select is-fullwidth">
-                <select id="controllerSelect" name="%1$s">
+                <select id="%3$s" name="%1$s">
                     %2$s
                 </select>
             </div>
         </div>',
         $field_name,
-        $controllerOptions
+        $controllerOptions,
+        $select_id
     );
     game_error_log(__FUNCTION__, 'DONE', ['showControllerSelect' => $showControllerSelect], 'debug');
 

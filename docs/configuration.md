@@ -26,7 +26,7 @@ name,value,description
 |---|---|
 | Identité du jeu | `TITLE`, `PRESENTATION`, `IntrigueOrga`, `map_file`, `map_alt`, `uiTheme`, `guideCaptures` |
 | Vocabulaire | `textForZoneType`, `timeValue`, dénominateurs `timeDenominator*` / `controllerNameDenominator*` |
-| Mode conquête | `claimMode` (`worker` ou `worker_leader`) |
+| Mode conquête | `claimMode` (`worker`, `worker_leader` ou `influence`) |
 | Mode attaque de lieu | `locationAttackMode` (`immediate`, `endTurn`, ou `agent_attack_defence`) |
 | Économie | `ressource_management` + CSV `*_ressources_config.csv` / `*_controller_ressources.csv` |
 | Recrutement | `turn_recrutable_workers`, listes d’origines, `age_discipline` |
@@ -167,7 +167,7 @@ Clés : `MINROLL`, `MAXROLL`, `PASSIVEVAL`, `ENQUETE_ZONE_BONUS`, `ATTACK_ZONE_B
 
 Mode de résolution des revendications et formules associées.
 
-Clés : `claimMode`, `DISCRETECLAIMDIFF`, `VIOLENTCLAIMDIFF`, `baseClaim`, `baseClaimAddWorkers`, `baseClaimAddOwnedLocations`, `baseClaimAddSupporting`, `maxBonusClaimWorkers`, `maxBonusClaimOwnedLocations`, `claimDiff`, `claimVisibleToRealBonus`, `baseZoneDefence`, `baseZoneDefenceAddWorkers`, `baseZoneDefenceAddOwnedLocations`, `baseZoneDefenceAddSupporting`, `maxBonusZoneDefenceWorkers`, `maxBonusZoneDefenceOwnedLocations`, `noControllerZoneDefenceBonus`
+Clés : `claimMode`, `DISCRETECLAIMDIFF`, `VIOLENTCLAIMDIFF`, `baseClaim`, `baseClaimAddWorkers`, `baseClaimAddOwnedLocations`, `baseClaimAddSupporting`, `maxBonusClaimWorkers`, `maxBonusClaimOwnedLocations`, `claimDiff`, `claimVisibleToRealBonus`, `baseZoneDefence`, `baseZoneDefenceAddWorkers`, `baseZoneDefenceAddOwnedLocations`, `baseZoneDefenceAddSupporting`, `influenceMinimum`, `influenceBaseBonus`, `influenceHolderBonus`, `influenceBannerBonus`, `influenceClaimActionsList`, `influenceZoneDefenceActionsList`, `maxBonusZoneDefenceWorkers`, `maxBonusZoneDefenceOwnedLocations`, `noControllerZoneDefenceBonus`
 
 ### `location_attack` — Attaque de lieu (locationAttackMode)
 
@@ -513,7 +513,20 @@ Les moteurs de fin de tour (`claimMechanic`, `attackMechanic`, `investigateMecha
 
 - **`worker`** *(par défaut, mode A)* — Chaque agent qui revendique tire son propre jet et le compare à la défense de la zone. La zone bascule si un agent dépasse `calculated_defence_val` d'au moins **`DISCRETECLAIMDIFF`** (= 2) points avec son `enquete_val`, ou de **`VIOLENTCLAIMDIFF`** (= 0) points avec son `attack_val`. `calculated_defence_val` suit ici la formule SQL d'origine : `z.defence_val + COUNT(agents du holder dans la zone)` — les agents-doubles comptent pour les deux contrôleurs (primaire et secret), donc contribuent à la défense de leurs deux holders.
 - **`worker_leader`** *(mode B)* — Les agents qui revendiquent dans une zone forment un groupe ; le leader (le plus ancien) porte la valeur agrégée du contrôleur. `claim_val` combine plancher **`baseClaim`** (= 0), agents présents (multiplicateur **`baseClaimAddWorkers`** = 1), lieux possédés (**`baseClaimAddOwnedLocations`** = 1), co-revendicateurs (**`baseClaimAddSupporting`** = 1, formule `max(0, COUNT − 1)`, exclut le leader) et un bonus **`claimVisibleToRealBonus`** (= 1) pour la prise de contrôle réel. La défense `calculated_defence_val` suit la formule symétrique **`baseZoneDefence`** + agents + lieux du holder, avec un bonus **`baseZoneDefenceAddSupporting`** (= 1) par agent en action `claim` dans la zone ; ou **`noControllerZoneDefenceBonus`** (= 3) si la zone est libre. La revendication réussit si `claim_val − calculated_defence_val ≥ claimDiff` (= 1). Pas de D6 ; résolution déterministe. Plafonds optionnels : `maxBonusClaim*`, `maxBonusZoneDefence*` (0 = sans plafond).
-- **`controller`** *(v2, non implémenté)* — Mode réservé pour une future itération.
+- **`influence`** — Aucun agent ne revendique : la présence de chaque faction décide. À chaque fin de tour, après les combats, toute faction qui a un agent actif ou un lieu dans la zone y a une influence. La plus influente prend la zone si elle atteint **`influenceMinimum`** (= 3) et dépasse le détenteur d'au moins **`claimDiff`** (= 1). À égalité entre les meilleurs prétendants, rien ne change. Un détenteur absent garde sa zone tant que personne ne la prend. Les actions « Revendiquer » et « Protéger » ne sont pas proposées et sont refusées par le serveur.
+
+  | Terme | Prise | Défense du détenteur |
+  |---|---|---|
+  | plancher | `baseClaim` (= 0) | `baseZoneDefence` (= 0) |
+  | agents dont l'action compte | `baseClaimAddWorkers` (= 1), plafond `maxBonusClaimWorkers` | `baseZoneDefenceAddWorkers` (= 1), plafond `maxBonusZoneDefenceWorkers` |
+  | actions qui comptent | **`influenceClaimActionsList`** (toutes sauf `'hide'`) | **`influenceZoneDefenceActionsList`** (toutes) |
+  | lieux possédés | `baseClaimAddOwnedLocations` (= 1), plafond `maxBonusClaimOwnedLocations` | `baseZoneDefenceAddOwnedLocations` (= 1), plafond `maxBonusZoneDefenceOwnedLocations` |
+  | base, en plus du lieu | **`influenceBaseBonus`** (= 1) | **`influenceBaseBonus`** (= 1) |
+  | bannière sur la zone | **`influenceBannerBonus`** (= 1) | **`influenceBannerBonus`** (= 1) |
+  | zone déjà tenue | sans objet | **`influenceHolderBonus`** (= 1) |
+  | règles de zone (`zone_rules`) | type `Claim` | type `ZoneDefence` |
+
+  Une prise ne change pas la bannière et n'écrit aucun rapport. Le détenteur choisit la bannière sur la page des zones, une fois par tour et par zone (colonne `zones.banner_turn`). Chaque joueur y lit sa propre influence, jamais celle des autres. Une partie créée sans cette colonne doit recharger son scénario pour utiliser ce mode.
 
 Toute autre valeur (faute de frappe, mode futur non développé) désactive le mécanisme de revendication.
 
