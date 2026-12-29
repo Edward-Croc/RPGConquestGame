@@ -77,7 +77,7 @@ VALUES
     -- Diff vals in claim results
     ('DISCRETECLAIMDIFF', '2', 'Value for discrete claim'),
     ('VIOLENTCLAIMDIFF', '0', 'Value for violent claim'),
-    ('claimMode', 'worker', 'Zone claim resolution mode. worker | worker_leader | controller (v1 ships worker + worker_leader only)'),
+    ('claimMode', 'worker', 'Zone claim resolution mode. worker | worker_leader | influence'),
     ('baseClaim', '0', 'Base claim value floor (modes B+C)'),
     ('baseClaimAddWorkers', '1', 'Per-worker multiplier for claim value (modes B+C)'),
     ('baseClaimAddOwnedLocations', '1', 'Per-owned-location multiplier for claim value (modes B+C)'),
@@ -93,6 +93,12 @@ VALUES
     ('maxBonusZoneDefenceWorkers', '0', 'Cap on worker bonus for zone defence (0 = no cap)'),
     ('maxBonusZoneDefenceOwnedLocations', '0', 'Cap on owned-location bonus for zone defence (0 = no cap)'),
     ('noControllerZoneDefenceBonus', '3', 'Fixed defence bonus when holder_controller_id IS NULL'),
+    ('influenceMinimum', '3', 'claimMode influence : least influence a faction needs to take a zone'),
+    ('influenceBaseBonus', '1', 'claimMode influence : bonus per owned base, on top of the owned location'),
+    ('influenceHolderBonus', '1', 'claimMode influence : defence bonus of the zone holder'),
+    ('influenceBannerBonus', '1', 'claimMode influence : bonus of the faction whose banner flies over the zone'),
+    ('influenceClaimActionsList', '''passive'',''investigate'',''attack'',''claim'',''attack_location'',''defend_location''', 'claimMode influence : agent actions that count to take a zone'),
+    ('influenceZoneDefenceActionsList', '''passive'',''investigate'',''attack'',''claim'',''hide'',''attack_location'',''defend_location''', 'claimMode influence : agent actions that count to hold a zone'),
     -- action text in report config — passive tense
     ('txt_ps_passive', 'surveille', 'Text for passive action'),
     ('txt_ps_investigate', 'enquête', 'Text for investigate action'),

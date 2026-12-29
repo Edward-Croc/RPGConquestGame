@@ -87,6 +87,7 @@ CREATE TABLE {prefix}zones (
     is_hidden BOOLEAN DEFAULT FALSE, -- if true, zone is hidden from non-privileged non-holder/claimer players
     adjacent_zones text, -- comma-separated zone ids reachable from this zone (map topology)
     zone_rules JSON DEFAULT NULL, -- per-type adjacent-zone value_delta rules (JSON, see docs)
+    banner_turn INT DEFAULT NULL, -- turn of the holder's last banner change (claimMode influence)
     FOREIGN KEY (claimer_controller_id) REFERENCES {prefix}controllers (id),
     FOREIGN KEY (holder_controller_id) REFERENCES {prefix}controllers (id)
 );

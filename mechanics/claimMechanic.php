@@ -54,8 +54,9 @@ function _claimResolveClaimerControllerIdForWrite(array $params, int $selfContro
  * Modes:
  *   - 'worker'        → claimByWorkerMath (per-worker resolution, first-claim-wins)
  *   - 'worker_leader' → claimByWorkerLeaderMath (per-group leader resolution)
+ *   - 'influence'     → claimByInfluence (presence in the zone, no agent action, no report)
  *
- * Both math functions return an array of resolution descriptors with the
+ * The two worker functions return an array of resolution descriptors with the
  * shape:
  *   [
  *     'zone_id'               => int,
@@ -80,7 +81,7 @@ function claimMechanic(PDO $pdo, array $mechanics): bool
     game_error_log(__FUNCTION__, 'START with turn_number : ' . $mechanics['turncounter'], ['mechanics' => $mechanics], 'debug');
 
     $mode = getConfig($pdo, 'claimMode');
-    if (!in_array($mode, ['worker', 'worker_leader'], true)) {
+    if (!in_array($mode, ['worker', 'worker_leader', 'influence'], true)) {
         echo "<div><h3>claimMechanic : mode '".htmlspecialchars((string)$mode)."' not supported, skipped</h3></div>";
         return true;
     }
@@ -90,6 +91,12 @@ function claimMechanic(PDO $pdo, array $mechanics): bool
 
     echo "<div><h3>claimMechanic (mode: ".htmlspecialchars((string)$mode).") : </h3>";
     echo "turn_number : $turn_number <br>";
+
+    if ($mode === 'influence') {
+        $influenceResult = claimByInfluence($pdo, $mechanics);
+        echo '<p>claimMechanic : ' . ($influenceResult ? 'DONE' : 'FAILED') . '</p></div>';
+        return $influenceResult;
+    }
 
     $resolutions = ($mode === 'worker_leader')
         ? claimByWorkerLeaderMath($pdo, $mechanics)
@@ -521,4 +528,92 @@ function claimByWorkerLeaderMath(PDO $pdo, array $mechanics): array
     }
 
     return $resolutions;
+}
+
+/**
+ * Influence Mode (every faction's presence decides who holds each zone).
+ *
+ * Only a faction with an active agent or a location in the zone can take it. The most
+ * influential one wins when it reaches influenceMinimum and beats the holder by claimDiff.
+ * A tie between the best challengers changes nothing. The banner never moves here.
+ *
+ * All zones are resolved on the same state before any is written, so a zone taken this
+ * turn weighs on its neighbours' rules from the next turn only.
+ *
+ * @param PDO $pdo : database connection
+ * @param array $mechanics : mechanics array
+ *
+ * @return bool : true when every zone was resolved, false on SQL failure
+ */
+function claimByInfluence(PDO $pdo, array $mechanics): bool
+{
+    if (strtolower((string) getConfig($pdo, 'DEBUG')) == 'true') {
+        $GLOBALS['DEBUG_LOG_SECTIONS'][] = __FUNCTION__;
+    }
+    game_error_log(__FUNCTION__, 'START with turn_number : ' . $mechanics['turncounter'], ['mechanics' => $mechanics], 'debug');
+
+    $prefix = $_SESSION['GAME_PREFIX'];
+    // Without a minimum of 1, an empty presence would take a free zone.
+    $influenceMinimum = max(1, (int) getConfig($pdo, 'influenceMinimum'));
+    $claimDiff = (int) getConfig($pdo, 'claimDiff');
+    $active_actions = "'".implode("','", ACTIVE_ACTIONS)."'";
+
+    try {
+        $zones = $pdo->query("SELECT id, holder_controller_id FROM {$prefix}zones ORDER BY id")->fetchAll(PDO::FETCH_ASSOC);
+        $stmt = $pdo->prepare("SELECT w.zone_id, cw.controller_id
+                FROM {$prefix}workers w
+                JOIN {$prefix}controller_worker cw ON cw.worker_id = w.id
+                JOIN {$prefix}worker_actions wa ON wa.worker_id = w.id AND wa.turn_number = :turn_number
+                WHERE wa.action_choice IN ($active_actions)
+            UNION
+            SELECT l.zone_id, l.controller_id FROM {$prefix}locations l WHERE l.controller_id IS NOT NULL");
+        $stmt->bindValue(':turn_number', (int) $mechanics['turncounter'], PDO::PARAM_INT);
+        $stmt->execute();
+        $presentByZone = [];
+        foreach ($stmt->fetchAll(PDO::FETCH_ASSOC) as $row) {
+            $presentByZone[(int) $row['zone_id']][] = (int) $row['controller_id'];
+        }
+
+        $newHolders = [];
+        foreach ($zones as $zone) {
+            $zone_id = (int) $zone['id'];
+            $holder_id = empty($zone['holder_controller_id']) ? null : (int) $zone['holder_controller_id'];
+            $influences = [];
+            foreach ($presentByZone[$zone_id] ?? [] as $controller_id) {
+                if ($controller_id !== $holder_id) {
+                    $influences[$controller_id] = calculateControllerValue($pdo, 'Claim', $zone_id, $controller_id);
+                }
+            }
+            if (empty($influences)) {
+                continue;
+            }
+            $best = max($influences);
+            $leaders = array_keys($influences, $best, true);
+            $defence = $holder_id === null ? null : calculateControllerValue($pdo, 'ZoneDefence', $zone_id, $holder_id);
+            $taken = count($leaders) === 1 && $best >= $influenceMinimum && ($defence === null || $best - $defence >= $claimDiff);
+            if ($taken) {
+                $newHolders[$zone_id] = $leaders[0];
+            }
+            game_error_log(__FUNCTION__, sprintf('zone %d : %s', $zone_id, $taken ? 'taken' : 'unchanged'), ['influences' => $influences, 'holder_id' => $holder_id, 'defence' => $defence], 'debug');
+        }
+
+        $pdo->beginTransaction();
+        $stmt = $pdo->prepare("UPDATE {$prefix}zones SET holder_controller_id = :holder WHERE id = :zone_id");
+        foreach ($newHolders as $zone_id => $controller_id) {
+            $stmt->bindValue(':holder', $controller_id, PDO::PARAM_INT);
+            $stmt->bindValue(':zone_id', $zone_id, PDO::PARAM_INT);
+            $stmt->execute();
+        }
+        $pdo->commit();
+    } catch (PDOException $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        game_error_log(__FUNCTION__, 'influence resolution failed : ' . $e->getMessage(), ['turn_number' => $mechanics['turncounter']], 'error');
+        return false;
+    }
+
+    game_error_log(__FUNCTION__, 'DONE', ['newHolders' => $newHolders], 'debug');
+    // The holder search compares the enquiry with the defence of the new holders.
+    return recalculateZoneDefence($pdo, $mechanics);
 }

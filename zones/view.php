@@ -41,6 +41,9 @@ $controllerWorkers = !empty($_SESSION['controller']['id'])
         $controllerLastNameDenominatorOf = getConfig($gameReady, 'controllerLastNameDenominatorOf');
 $sessionCid = isset($_SESSION['controller']['id']) ? (int)$_SESSION['controller']['id'] : null;
 $bypassVisibility = !empty($_SESSION['is_privileged']) && $sessionCid === null;
+$influenceMode = getConfig($gameReady, 'claimMode') === 'influence' && !empty($sessionCid);
+$thisTurnText = htmlspecialchars(strtolower(getConfig($gameReady, 'timeDenominatorThis') . ' ' . getConfig($gameReady, 'timeValue')), ENT_QUOTES);
+$bannerControllers = $influenceMode ? getControllers($gameReady) : [];
 foreach ($zones as $zone) {
     if (!canControllerSeeZone($gameReady, $zone, $sessionCid, $bypassVisibility)) {
         continue;
@@ -65,6 +68,36 @@ foreach ($zones as $zone) {
         ? '<span class="tag is-success ml-2">Sous notre contrôle</span><br>'
         : '';
 
+    $influenceHTML = '';
+    if ($influenceMode) {
+        $isHolder = (int) $zone['holder_controller_id'] === $sessionCid;
+        $influenceHTML = sprintf(
+            '<p class="mb-2 zone-influence">Notre influence : <strong>%d</strong></p>',
+            calculateControllerValue($gameReady, $isHolder ? 'ZoneDefence' : 'Claim', (int) $zone['zone_id'], $sessionCid)
+        );
+        if ($isHolder && $zone['banner_turn'] !== null && (int) $zone['banner_turn'] >= (int) $mechanics['turncounter']) {
+            $influenceHTML .= sprintf(
+                '<p class="mb-2 zone-banner-changed">La bannière a déjà été changée %s.</p>',
+                $thisTurnText
+            );
+        } elseif ($isHolder) {
+            $influenceHTML .= sprintf(
+                '<form class="mb-2 zone-banner" method="post" action="/%1$s/zones/action.php" onsubmit="return confirm(\'Changer la bannière ? Vous ne pourrez plus la changer %4$s.\');">
+                    <p class="mb-2">Lever la bannière de</p>
+                    <div class="field is-grouped is-grouped-multiline">
+                        <input type="hidden" name="zone_id" value="%2$s">
+                        %3$s
+                        <div class="control"><input type="submit" name="change_banner" value="Changer la bannière" class="button is-link"></div>
+                    </div>
+                </form>',
+                $_SESSION['FOLDER'],
+                $zoneId,
+                showControllerSelect($bannerControllers, empty($zone['controller_id']) ? null : (int) $zone['controller_id'], 'banner_controller_id', true, 'bannerSelect-' . $zoneId),
+                $thisTurnText
+            );
+        }
+    }
+
     echo sprintf(
         '
                 <div class="box mb-4" id="zone-%2$s">
@@ -73,6 +106,7 @@ foreach ($zones as $zone) {
                     </h3>
                     <div id="description-%2$s" style="display: none;">
                         <p class="mb-2"><i>%4$s</i></p>
+                        %8$s
                         %5$s
                         %7$s
                     </div>
@@ -84,7 +118,8 @@ foreach ($zones as $zone) {
         $description,
         $knownSecrets,
         $ourControl,
-        $agentLists
+        $agentLists,
+        $influenceHTML
     );
 }
 ?>
