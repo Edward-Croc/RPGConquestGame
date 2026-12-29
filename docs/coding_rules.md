@@ -292,10 +292,22 @@ l'amorçage MySQL.
 
 ## 10. Branches, commits et revue
 
-**Jamais de commit direct sur `main`.** Une branche par issue, fusionnée par
-pull request. La CI (`.github/workflows/test.yml`) se déclenche sur les PR
-visant `main` et sur les push vers `main` — donc jamais sur une branche de
-travail tant qu'aucune PR ne la vise.
+**Jamais de commit direct sur `main` ni sur une branche d'intégration.** Une
+branche par issue, fusionnée par pull request.
+
+**Branche d'intégration.** Elle regroupe les changements d'une version en
+préparation et son nom commence par le numéro de cette version : `0.9`, `0.9.x`
+ou `0.9.x-exemple`. Une branche d'issue ne commence jamais ainsi. Celle qui est
+destinée à cette version part d'elle et la vise dans sa PR. Un correctif
+urgent de la version publiée part de `main` et vise `main`, puis `main` est
+fusionnée dans la branche d'intégration. Quand la version est prête, la branche
+d'intégration est fusionnée dans `main` par PR.
+
+**Déclenchement de la CI.** La CI (`.github/workflows/test.yml`) tourne sur les
+PR visant `main` ou une branche d'intégration, et sur les push vers ces mêmes
+branches. Elle ne tourne donc jamais sur une branche de travail tant qu'aucune PR
+ne vise l'une d'elles. Changer la cible d'une PR ouverte ne la relance pas : il
+faut pousser un commit.
 
 **Jamais de commit non demandé.** L'auteur du dépôt décide quand on commite.
 
