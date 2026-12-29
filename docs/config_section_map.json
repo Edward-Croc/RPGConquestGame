@@ -139,6 +139,8 @@
         "passiveDefenceActions",
         "activeDefenceActions",
         "investigateActionsList",
+        "locationSearchActionsList",
+        "zoneHolderSearchActionsList",
         "investigateOrder",
         "REPORTDIFF0",
         "REPORTDIFF1",

@@ -56,15 +56,27 @@ foreach ([
         $discoveryComponents[] = sprintf('%s (%s)', $label, $cappedBonus($multiplierKey, $capKey, $unit));
     }
 }
-// The actions that observe the other agents of the zone, read as the investigation reads them.
-$investigatingVerbs = array_map(
-    fn (string $action): string => (string) getConfig($gameReady, 'txt_ps_' . $action),
-    array_diff(explode(',', str_replace("'", '', getValidatedInvestigateActionsForSql($gameReady))), $unavailableActions)
-);
-$lastInvestigatingVerb = array_pop($investigatingVerbs);
-$investigatingText = empty($investigatingVerbs)
-    ? $lastInvestigatingVerb
-    : implode(', ', $investigatingVerbs) . ' ou ' . $lastInvestigatingVerb;
+// The actions of each search, read as the end of turn reads them.
+$searchActions = [];
+foreach (['investigateActionsList', 'locationSearchActionsList', 'zoneHolderSearchActionsList'] as $searchKey) {
+    $searchActions[$searchKey] = array_diff(explode(',', str_replace("'", '', getValidatedSearchActionsForSql($gameReady, $searchKey))), $unavailableActions);
+}
+// The verbs of a search's actions, joined « a, b ou c ».
+$searchVerbs = function (string $searchKey) use ($gameReady, $searchActions): string {
+    $verbs = array_map(fn (string $action): string => (string) getConfig($gameReady, 'txt_ps_' . $action), $searchActions[$searchKey]);
+    $lastVerb = array_pop($verbs);
+    return empty($verbs) ? (string) $lastVerb : implode(', ', $verbs) . ' ou ' . $lastVerb;
+};
+// A sentence naming what an action finds in its zone, empty when it searches nothing.
+$searchSentence = function (string $action, string $opening) use ($searchActions, $joinWithAnd, $zoneType): string {
+    $targets = [
+        'investigateActionsList' => 'les agents',
+        'locationSearchActionsList' => 'les lieux secrets',
+        'zoneHolderSearchActionsList' => 'le réseau qui tient le ' . htmlspecialchars($zoneType),
+    ];
+    $found = array_filter($targets, fn (string $searchKey): bool => in_array($action, $searchActions[$searchKey], true), ARRAY_FILTER_USE_KEY);
+    return empty($found) ? '' : ' ' . $opening . ' ' . $joinWithAnd(array_values($found)) . '.';
+};
 
 // The die an active action rolls.
 $die = $minRoll === 1 ? '1d' . $maxRoll : sprintf('un dé de %d à %d', $minRoll, $maxRoll);
@@ -155,15 +167,16 @@ Ci-dessous, la valeur totale est celle que l'agent obtient pour le <?= htmlspeci
 Une action passive y ajoute une valeur fixe de <?= $passiveVal ?>, une action active <?= htmlspecialchars($die) ?>. Le nombre écrit comprend aussi le bonus propre à l'action<?= $zoneBonusText ?>.</p>
 <p><strong>Actions de surveillance :</strong></p>
 <ul>
-  <li><strong><?= htmlspecialchars($labelInvestigate) ?> : valeur d'enquête = <?= $actionFormula('Investigate', 'investigate', 'enquête') ?>.</strong> L'agent cherche activement les agents et les lieux secrets.</li>
-  <li><strong><?= htmlspecialchars($labelPassive) ?> : valeur d'enquête = <?= $actionFormula('Investigate', 'passive', 'enquête') ?>.</strong> L'agent reste à l'affût, sans prendre de risque, mais repère tout de même les agents et les lieux.</li>
+  <li><strong><?= htmlspecialchars($labelInvestigate) ?> : valeur d'enquête = <?= $actionFormula('Investigate', 'investigate', 'enquête') ?>.</strong> L'agent cherche activement.<?= $searchSentence('investigate', 'Il peut repérer') ?></li>
+  <li><strong><?= htmlspecialchars($labelPassive) ?> : valeur d'enquête = <?= $actionFormula('Investigate', 'passive', 'enquête') ?>.</strong> L'agent reste à l'affût, sans prendre de risque.<?= $searchSentence('passive', 'Il peut tout de même repérer') ?></li>
   <?php if ($agentLocationAttack) { ?>
-  <li><strong>Défendre le lieu : valeur d'enquête = <?= $actionFormula('Investigate', 'defend_location', 'enquête') ?>, valeur de défense = <?= $actionFormula('Defence', 'defend_location', 'défense', $defendLocationBonus) ?>.</strong> L'agent défend l'un de vos lieux, et surveille en même temps. Les duels entre attaquants et défenseurs sont résolus en fin de <?= htmlspecialchars($timeValue) ?>.</li>
+  <li><strong>Défendre le lieu : valeur d'enquête = <?= $actionFormula('Investigate', 'defend_location', 'enquête') ?>, valeur de défense = <?= $actionFormula('Defence', 'defend_location', 'défense', $defendLocationBonus) ?>.</strong> L'agent défend l'un de vos lieux.<?= $searchSentence('defend_location', 'Il peut en même temps repérer') ?> Les duels entre attaquants et défenseurs sont résolus en fin de <?= htmlspecialchars($timeValue) ?>.</li>
   <?php } ?>
 </ul>
 <p><strong>Actions passives :</strong></p>
 <ul>
-  <li><strong><?= htmlspecialchars($labelHide) ?> : pas d'enquête. Valeur de discrétion = <?= $actionFormula('Investigate', 'hide', 'enquête', $hideDiscretion) ?>, valeur de défense = <?= $actionFormula('Defence', 'hide', 'défense', $hideDefence) ?>.</strong> L'agent se fait oublier et ne cherche rien.</li>
+  <?php $hideSearch = $searchSentence('hide', 'Il peut tout de même repérer'); ?>
+  <li><strong><?= htmlspecialchars($labelHide) ?> : <?= $hideSearch === '' ? "pas d'enquête. " : '' ?>Valeur de discrétion = <?= $actionFormula('Investigate', 'hide', 'enquête', $hideDiscretion) ?>, valeur de défense = <?= $actionFormula('Defence', 'hide', 'défense', $hideDefence) ?>.</strong> L'agent se fait oublier<?= $hideSearch === '' ? ' et ne cherche rien.' : '.' . $hideSearch ?></li>
   <?php if ($claimEnabled) { ?>
   <li><strong>Revendiquer : </strong>
     L'agent tente de placer le <?= htmlspecialchars($zoneType) ?> sous votre contrôle, avec la bannière de la faction de votre choix, ou <strong>protège</strong> un <?= htmlspecialchars($zoneType) ?> déjà tenu. <strong>Revendiquer révèle l'agent.</strong>
@@ -190,18 +203,19 @@ Les autres retombent en « <?= htmlspecialchars(lcfirst($labelPassive)) ?> » un
 <p>Le rapport de chaque agent se lit directement sur la page de l'agent. Il est classé par <?= htmlspecialchars($timeValue) ?>, et conservé d'un <?= htmlspecialchars($timeValue) ?> à l'autre :
 il forme l'histoire de l'agent. Chaque <?= htmlspecialchars($timeValue) ?> comporte :</p>
 <ul>
-  <li><strong>Changements</strong> : la vie de l'agent (recrutement, don, capture…), ses déménagements, ses valeurs du <?= htmlspecialchars($timeValue) ?> et l'action qu'il a menée.</li>
+  <li><strong>Changements</strong> : la vie de l'agent (recrutement, don, capture…), ses déménagements, ses valeurs du <?= htmlspecialchars($timeValue) ?>, l'action qu'il a menée, la bannière sous laquelle est le <?= htmlspecialchars($zoneType) ?> et le réseau qui le défend si l'agent a su le voir.</li>
   <li><strong>Attaques</strong> : les combats qu'il a livrés ou subis, et leur issue.</li>
   <?php if ($agentLocationAttack) { ?>
   <li><strong>Attaque de lieu</strong> : ses duels lors de l'assaut ou de la défense d'un lieu, et l'issue de l'assaut.</li>
   <?php } ?>
   <li><strong>Mes investigations</strong> : les autres agents qu'il a repérés et ce qu'il en a appris.
     Un agent déjà connu n'est rappelé que brièvement, et les informations nouvelles sont affichées intégralement.</li>
-  <li><strong>Mes recherches</strong> : la bannière sous laquelle est le <?= htmlspecialchars($zoneType) ?>, le réseau qui le défend si l'agent a su le voir, et les informations sur les lieux découverts.</li>
+  <li><strong>Mes recherches</strong> : les informations sur les lieux découverts.</li>
   <?php if ($claimEnabled) { ?>
   <li><strong>Contrôle</strong> : le résultat de sa revendication, ou les revendications dont il a été témoin.</li>
   <?php } ?>
 </ul>
+<p>La bannière et le réseau trouvé sont rappelés en haut de <strong>Mes investigations</strong> et de <strong>Mes recherches</strong>.</p>
 
 <h4 class="title is-5">Évolution</h4>
 <?= guideCaptureFigure($captureSet, 'agents', 'La liste des agents') ?>
@@ -307,7 +321,7 @@ plus il a pu apprendre de maîtrises, et plus ses caractéristiques sont hautes.
 
 <details>
 <summary><strong>Ce qu'apprend une enquête sur un agent</strong></summary>
-<p>Un agent qui <?= htmlspecialchars($investigatingText) ?> observe tous les agents des autres factions présents dans son <?= htmlspecialchars($zoneType) ?>.
+<p>Un agent qui <?= htmlspecialchars($searchVerbs('investigateActionsList')) ?> observe tous les agents des autres factions présents dans son <?= htmlspecialchars($zoneType) ?>.
 Pour chacun, on compare <strong>son enquête à l'enquête de l'agent observé</strong> : c'est pourquoi se cacher, qui augmente l'enquête, rend plus discret.
 Selon l'écart (enquête de l'agent actif - enquête de l'agent observé), le rapport révèle, de la plus facile à la plus difficile à obtenir :</p>
 <ul>
@@ -321,14 +335,14 @@ Selon l'écart (enquête de l'agent actif - enquête de l'agent observé), le ra
 
 <details>
 <summary><strong>Ce qu'apprend une recherche sur un lieu</strong></summary>
-<p>Chaque lieu secret a une <strong>difficulté de découverte</strong>. Pour chaque <?= htmlspecialchars($baseName) ?> de faction, elle part de <strong><?= $configInt('baseDiscoveryDiff') ?></strong>, plus 1 si sa faction tient le <?= htmlspecialchars($zoneType) ?> ou y lève sa bannière<?= empty($discoveryComponents) ? '' : ', et augmente avec ' . $joinWithAnd($discoveryComponents) . ' (arrondis au supérieur)' ?>. Selon l'écart calculé (enquête de l'agent actif - difficulté de découverte) :</p>
+<p><?php if (!empty($searchActions['locationSearchActionsList'])) { ?>Un agent qui <?= htmlspecialchars($searchVerbs('locationSearchActionsList')) ?> cherche les lieux secrets de son <?= htmlspecialchars($zoneType) ?>. <?php } ?>Chaque lieu secret a une <strong>difficulté de découverte</strong>. Pour chaque <?= htmlspecialchars($baseName) ?> de faction, elle part de <strong><?= $configInt('baseDiscoveryDiff') ?></strong>, plus 1 si sa faction tient le <?= htmlspecialchars($zoneType) ?> ou y lève sa bannière<?= empty($discoveryComponents) ? '' : ', et augmente avec ' . $joinWithAnd($discoveryComponents) . ' (arrondis au supérieur)' ?>. Selon l'écart calculé (enquête de l'agent actif - difficulté de découverte) :</p>
 <ul>
   <li>écart d'au moins <strong><?= $configInt('LOCATIONNAMEDIFF') ?></strong> : le nom du lieu seulement, qui n'est pas retenu pour la suite ;</li>
   <li>écart d'au moins <strong><?= $configInt('LOCATIONINFORMATIONDIFF') ?></strong> : sa description, s'il peut être détruit, et depuis quand il est là ou en ruine. Le lieu rejoint alors vos lieux découverts ;</li>
   <li>écart d'au moins <strong><?= $configInt('LOCATIONARTEFACTSDIFF') ?></strong> : ses secrets, et ce qu'il abrite.</li>
 </ul>
-<p>La recherche dit aussi sous quelle bannière est le <?= htmlspecialchars($zoneType) ?>. Si l'enquête de l'agent dépasse la défense du <?= htmlspecialchars($zoneType) ?>,
-elle révèle le numéro du réseau qui le tient, et, avec une marge de plus de 2, le nom de sa faction.</p>
+<p>La bannière du <?= htmlspecialchars($zoneType) ?> est connue de tous.<?php if (!empty($searchActions['zoneHolderSearchActionsList'])) { ?> Un agent qui <?= htmlspecialchars($searchVerbs('zoneHolderSearchActionsList')) ?> cherche aussi qui tient le <?= htmlspecialchars($zoneType) ?>, même s'il n'abrite aucun lieu. Si son enquête dépasse la défense du <?= htmlspecialchars($zoneType) ?>,
+elle révèle le numéro du réseau qui le tient, et, avec une marge de plus de 2, le nom de sa faction.<?php } ?></p>
 </details>
 
 <details>

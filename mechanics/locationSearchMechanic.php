@@ -21,7 +21,7 @@ function getLocationSearcherComparisons(PDO $pdo, int|null $turn_number = null, 
     game_error_log(__FUNCTION__, 'START with turn_number : ' . $turn_number, ['searcher_id' => $searcher_id], 'debug');
 
     $prefix = $_SESSION['GAME_PREFIX'];
-    $investigate_actions = getValidatedInvestigateActionsForSql($pdo);
+    $search_actions = getValidatedSearchActionsForSql($pdo, 'locationSearchActionsList');
     // Whitelisted (asc|desc) — getInvestigateOrder enforces the only safe interpolation surface
     $order = strtoupper(getInvestigateOrder($pdo));
     $sql = sprintf(
@@ -41,12 +41,6 @@ function getLocationSearcherComparisons(PDO $pdo, int|null $turn_number = null, 
             s.searcher_id,
             s.searcher_enquete_val,
             s.searcher_controller_id,
-            z.id AS zone_id,
-            z.name AS zone_name,
-            CONCAT(zcc.firstname, ' ', zcc.lastname) AS zone_claimer_controller_name,
-            zhc.id AS zone_holder_controller_id,
-            CONCAT(zhc.firstname, ' ', zhc.lastname) AS zone_holder_controller_name,
-            (s.searcher_enquete_val - z.calculated_defence_val) AS zone_discovery_diff,
             l.id AS found_id,
             l.discovery_diff AS found_discovery_diff,
             l.name AS found_name,
@@ -60,14 +54,11 @@ function getLocationSearcherComparisons(PDO $pdo, int|null $turn_number = null, 
             CONCAT(lc.firstname, ' ', lc.lastname) AS location_controller_name,
             (s.searcher_enquete_val - l.discovery_diff) AS enquete_difference
         FROM searchers s
-        JOIN {$prefix}zones z ON z.id = s.zone_id
-        LEFT JOIN {$prefix}controllers zcc ON z.claimer_controller_id = zcc.id
-        LEFT JOIN {$prefix}controllers zhc ON z.holder_controller_id = zhc.id
         JOIN {$prefix}locations l ON s.zone_id = l.zone_id
         LEFT JOIN {$prefix}controllers lc ON l.controller_id = lc.id
         %s
         ORDER BY s.searcher_enquete_val $order, s.searcher_id ASC, l.discovery_diff DESC, l.id DESC;",
-        $investigate_actions,
+        $search_actions,
         (!empty($searcher_id)) ? " WHERE s.searcher_id = :searcher_id" : ''
     );
     try {
@@ -178,13 +169,13 @@ function buildLocationSearchReportLine(PDO $pdo, array $row, array|null $prevCkl
 }
 
 /**
- * Resolves end-of-turn location-search reports for every active searcher.
+ * Resolves the end-of-turn location search : writes the locations found in « Mes recherches ».
  * Searcher dimension is sorted by SQL ORDER BY (config-driven asc/desc, age tiebreak), so weak-then-strong dedup gives every searcher a chance to discover something new.
  *
  * @param PDO $pdo : database connection
  * @param array $mechanics : mechanics row (needs turncounter)
  *
- * @return bool : true when the loop completed
+ * @return bool : true when the loop completed, false when the zones could not be read
  */
 function locationSearchMechanic(PDO $pdo, array $mechanics): bool
 {
@@ -223,38 +214,15 @@ function locationSearchMechanic(PDO $pdo, array $mechanics): bool
     ];
 
     $textForZoneType = getConfig($pdo, 'textForZoneType');
-    $controllerNameDenominatorOf = getConfig($pdo, 'controllerNameDenominatorOf');
+    $zoneTexts = getZoneStatusTexts($pdo, (int) $turn_number);
+    if ($zoneTexts === false) {
+        return false;
+    }
 
     $reportArray = [];
 
     foreach ($locationsInvestigation as $row) {
         game_error_log(__FUNCTION__, 'processing row', ['row' => $row], 'debug');
-
-        // First row for this searcher → emit zone preamble + holder context
-        if (empty($reportArray[$row['searcher_id']])) {
-            $holderTexte = '';
-            if (!empty($row['zone_holder_controller_id']) && (int) $row['zone_discovery_diff'] > 0) {
-                $holderTexte = sprintf(
-                    " Ce %s est défendu par le réseau <strong> %s </strong>",
-                    $textForZoneType,
-                    $row['zone_holder_controller_id']
-                );
-                if ((int) $row['zone_discovery_diff'] > 2) {
-                    $holderTexte .= sprintf(", les hommes de <strong>%s</strong>", $row['zone_holder_controller_name']);
-                }
-                $holderTexte .= ".";
-            }
-
-            $reportArray[$row['searcher_id']] = sprintf(
-                "<p>Dans le %s <strong>%s</strong>. </br> %s %s </p>",
-                $textForZoneType,
-                $row['zone_name'],
-                !empty($row['zone_claimer_controller_name'])
-                    ? sprintf("Ce %s est sous la bannière %s <strong> %s </strong>. ", $textForZoneType, $controllerNameDenominatorOf, $row['zone_claimer_controller_name'])
-                    : "",
-                $holderTexte
-            );
-        }
 
         // Skip own locations
         if ($row['searcher_controller_id'] == $row['location_controller']) {
@@ -268,6 +236,15 @@ function locationSearchMechanic(PDO $pdo, array $mechanics): bool
 
         if ($reportElement !== '') {
             $separator = (substr($reportElement, -10) === '</details>') ? '<br />' : '';
+            // The first location found opens the block with the zone, its banner and its holder.
+            if (empty($reportArray[$row['searcher_id']])) {
+                $reportArray[$row['searcher_id']] = sprintf(
+                    "<p>Dans le %s <strong>%s</strong>. </br> %s </p>",
+                    $textForZoneType,
+                    $zoneTexts[$row['searcher_id']]['zone_name'] ?? '',
+                    $zoneTexts[$row['searcher_id']]['status'] ?? ''
+                );
+            }
             $reportArray[$row['searcher_id']] .= $reportElement . $separator;
         }
 
@@ -277,7 +254,7 @@ function locationSearchMechanic(PDO $pdo, array $mechanics): bool
             addLocationToCKL($pdo, $row['searcher_controller_id'], $row['found_id'], $turn_number, $foundSecretFlag);
         }
 
-        game_error_log(__FUNCTION__, 'updated reportArray for searcher_id ' . $row['searcher_id'], ['report' => $reportArray[$row['searcher_id']]], 'debug');
+        game_error_log(__FUNCTION__, 'updated reportArray for searcher_id ' . $row['searcher_id'], ['report' => $reportArray[$row['searcher_id']] ?? ''], 'debug');
     }
 
     foreach ($reportArray as $worker_id => $report) {

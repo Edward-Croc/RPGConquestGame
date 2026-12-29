@@ -8,6 +8,7 @@ require_once '../mechanics/locationAttackMechanic.php';
 require_once '../mechanics/locationSearchMechanic.php';
 require_once '../mechanics/logs.php';
 require_once '../mechanics/ressourceGainMechanic.php';
+require_once '../mechanics/zoneHolderSearchMechanic.php';
 
 if (!defined('WORKER_ACTION_CHOICES_ALLOWED')) {
     define('WORKER_ACTION_CHOICES_ALLOWED', ['passive', 'investigate', 'attack', 'claim', 'hide', 'attack_location', 'defend_location', 'captured', 'dead', 'trace']);
@@ -213,15 +214,16 @@ function validateActionChoiceListForSql(string|null $configValue, array $allowed
 }
 
 /**
- * Return validated investigation actions for SQL usage.
+ * Return the validated actions of one search mechanic for SQL usage.
  *
  * @param PDO $pdo : database connection
+ * @param string $configKey : investigateActionsList (agents), locationSearchActionsList or zoneHolderSearchActionsList
  *
  * @return string : comma-separated single-quoted action list ready for SQL IN(...)
  */
-function getValidatedInvestigateActionsForSql(PDO $pdo): string
+function getValidatedSearchActionsForSql(PDO $pdo, string $configKey): string
 {
-    $configuredActions = getConfig($pdo, 'investigateActionsList');
+    $configuredActions = getConfig($pdo, $configKey);
 
     return validateActionChoiceListForSql($configuredActions, WORKER_ACTION_CHOICES_ALLOWED, INVESTIGATE_ACTIONS_DEFAULT);
 }

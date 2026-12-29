@@ -257,7 +257,7 @@ requête entièrement liée** n'est jamais une situation de jeu, et doit remonte
 | `locationAttackMechanic` | `locationAttackMechanic` |
 | `claimMechanic` | `claimMechanic` |
 | `ressourceGainAfterClaim` | `ressourceGainMechanic('after_claim')` |
-| puis | `investigateMechanic`, `locationSearchMechanic`, `createNewTurnLines`, `restartTurnRecrutementCount` |
+| puis | `investigateMechanic`, `zoneHolderSearchMechanic`, `locationSearchMechanic`, `createNewTurnLines`, `restartTurnRecrutementCount` |
 | `updateTurnCounter` | l'incrément de `mechanics.turncounter`, écrit par le **même** `UPDATE` que cet état |
 | `''` (vide) | la génération des candidats au recrutement de tous les contrôleurs, dans une transaction qui écrit aussi cet état |
 
@@ -717,8 +717,23 @@ d'agents nomme donc sa cible :
 Le Japon1555 poste ainsi chaque agent de départ sur un lieu destructible que
 son contrôleur tient dans sa zone : les temples Shikoku, les temples Tendai, la
 forteresse et les geôles Ashikaga, le sanctuaire Sogō de Tokushima. Un agent
-sans tel lieu reste en `passive`. Un défenseur continue d'enquêter, et
-`continuing_defend_location_action` garde l'ordre d'un tour à l'autre.
+sans tel lieu reste en `passive`. Avec les listes par défaut, un défenseur repère
+les agents et le détenteur de sa zone, mais ne cherche pas les lieux.
+`continuing_defend_location_action` garde son ordre d'un tour à l'autre.
+
+Trois recherches ont chacune leur liste d'actions : les agents
+(`investigateActionsList`), les lieux (`locationSearchActionsList`) et le
+détenteur de la zone (`zoneHolderSearchActionsList`). Chacune a son fichier et
+son étape de fin de tour : `investigateMechanic`, `locationSearchMechanic` et
+`zoneHolderSearchMechanic`. `zoneHolderSearchMechanic` ajoute le détenteur trouvé
+à la fin du `life_report`, sur sa propre ligne et avec le nom de la zone, même dans
+une zone sans aucun lieu.
+
+`getZoneStatusTexts()` rédige la bannière, connue de tous, et le détenteur, donné
+aux seuls agents qui le trouvent. `investigate_report` et `secrets_report`
+s'ouvrent sur ce même texte. `secrets_report` n'est écrit que si l'agent trouve un
+lieu. La phrase d'action du `life_report` donne la bannière telle qu'elle est
+avant les revendications du tour, alors que `getZoneStatusTexts()` la donne après.
 
 ---
 

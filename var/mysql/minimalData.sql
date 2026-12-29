@@ -53,6 +53,8 @@ VALUES
     ('DEFEND_LOCATION_DEFENCE_FLAT_BONUS', 0, 'Bonus to the defence value if the worker is using defend_location'),
     -- passive, investigate, attack, claim, captured, dead, trace, defend_location, attack_location
     ('investigateActionsList', '''passive'',''investigate'',''defend_location''', 'Action choices that actually run investigation against enemy workers (filter inside investigateMechanic). Distinct from passive/active*InvestigateActions which only pick D6-vs-PASSIVEVAL for enquete_val computation.'),
+    ('locationSearchActionsList', '''passive'',''investigate''', 'Action choices that search the secret locations of the zone'),
+    ('zoneHolderSearchActionsList', '''passive'',''investigate'',''defend_location''', 'Action choices that search which network holds the zone'),
     ('passiveInvestigateActions', '''passive'',''attack'',''captured'',''hide'',''attack_location'',''defend_location''', 'Liste of passive investigation actions'),
     ('activeInvestigateActions', '''investigate'',''claim''', 'Liste of active investigation actions'),
     ('passiveAttackActions', '''passive'',''investigate'',''hide'',''defend_location''', 'Liste of passive attack actions'),
