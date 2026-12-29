@@ -219,7 +219,7 @@ function getSearcherComparisons(PDO $pdo, int|null $turn_number = null, int|null
     $sql .= " ORDER BY s.searcher_enquete_val $order, s.searcher_id ASC";
     game_error_log(__FUNCTION__, 'sql prepared', ['sql' => $sql], 'debug');
     try {
-        $investigate_actions = getValidatedInvestigateActionsForSql($pdo);
+        $investigate_actions = getValidatedSearchActionsForSql($pdo, 'investigateActionsList');
         $active_actions = "'".implode("','", ACTIVE_ACTIONS)."'";
         game_error_log(__FUNCTION__, 'turn_number : ' . $turn_number, [], 'debug');
         game_error_log(__FUNCTION__, 'investigate_actions : ' . $investigate_actions, [], 'debug');
@@ -502,7 +502,7 @@ function buildInvestigateReportLine(PDO $pdo, array $row, array|null $prevCke, a
  * @param PDO $pdo : database connection
  * @param array $mechanics : mechanics row
  *
- * @return bool : true when the loop completed
+ * @return bool : true when the loop completed, false when the agents or the zones could not be read
  */
 function investigateMechanic(PDO $pdo, array $mechanics): bool
 {
@@ -526,6 +526,10 @@ function investigateMechanic(PDO $pdo, array $mechanics): bool
     $investigations = getSearcherComparisons($pdo, $turn_number, null);
     if (!is_array($investigations)) {
         game_error_log(__FUNCTION__, 'getSearcherComparisons returned non-array, aborting EOT step', ['turn_number' => $turn_number]);
+        return false;
+    }
+    $zoneTexts = getZoneStatusTexts($pdo, (int) $turn_number);
+    if ($zoneTexts === false) {
         return false;
     }
     game_error_log(__FUNCTION__, 'investigations loaded', ['investigations' => $investigations], 'debug');
@@ -570,6 +574,10 @@ function investigateMechanic(PDO $pdo, array $mechanics): bool
 
         if (empty($reportArray[$row['searcher_id']])) {
             $reportArray[$row['searcher_id']] = formatConfigText('textesStartInvestigate', $txtBag['textesStartInvestigate'], $row['zone_name']);
+            $zoneStatus = $zoneTexts[$row['searcher_id']]['status'] ?? '';
+            if ($zoneStatus !== '') {
+                $reportArray[$row['searcher_id']] .= '<p>' . $zoneStatus . '</p>';
+            }
         }
 
         $prevCke = getCKEEntry($pdo, $row['searcher_controller_id'], $row['found_id']);

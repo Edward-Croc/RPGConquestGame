@@ -243,6 +243,17 @@ if ($mechanics['end_step'] == 'ressourceGainAfterClaim') {
 }
 
 if ($mechanics['end_step'] == 'investigateMechanic') {
+    // check zone holders
+    $zoneHolderSearchResult = zoneHolderSearchMechanic($gameReady, $mechanics);
+    if (!$zoneHolderSearchResult) {
+        game_error_log('endTurn_page', 'zoneHolderSearchMechanic failed', [], 'warning');
+        return false;
+    }
+    changeEndTurnState($gameReady, 'zoneHolderSearchMechanic', $mechanics);
+    $mechanics['end_step'] = 'zoneHolderSearchMechanic';
+}
+
+if ($mechanics['end_step'] == 'zoneHolderSearchMechanic') {
     // check locations seach
     $locationsearchResult = locationSearchMechanic($gameReady, $mechanics);
     if (!$locationsearchResult) {

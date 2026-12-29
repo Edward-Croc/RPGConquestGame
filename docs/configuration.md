@@ -161,7 +161,7 @@ Clés : `TITLE`, `PRESENTATION`, `IntrigueOrga`, `basePowerNames`, `map_file`, `
 
 Dés, bonus, listes active/passive, seuils d'enquête et de combat entre agents, difficulté de découverte.
 
-Clés : `MINROLL`, `MAXROLL`, `PASSIVEVAL`, `ENQUETE_ZONE_BONUS`, `ATTACK_ZONE_BONUS`, `DEFENCE_ZONE_BONUS`, `HIDE_ENQUETE_FLAT_BONUS`, `HIDE_DEFENCE_FLAT_BONUS`, `DEFEND_LOCATION_DEFENCE_FLAT_BONUS`, `passiveInvestigateActions`, `activeInvestigateActions`, `passiveAttackActions`, `activeAttackActions`, `passiveDefenceActions`, `activeDefenceActions`, `investigateActionsList`, `investigateOrder`, `REPORTDIFF0`, `REPORTDIFF1`, `REPORTDIFF2`, `REPORTDIFF3`, `LOCATIONNAMEDIFF`, `LOCATIONINFORMATIONDIFF`, `LOCATIONARTEFACTSDIFF`, `ATTACKDIFF0`, `ATTACKDIFF1`, `attackTimeWindow`, `canAttackNetwork`, `RIPOSTACTIVE`, `RIPOSTDIFF`, `LIMIT_ATTACK_BY_ZONE`, `baseDiscoveryDiff`, `baseDiscoveryDiffAddPowers`, `baseDiscoveryDiffAddWorkers`, `baseDiscoveryDiffAddTurns`, `maxBonusDiscoveryDiffPowers`, `maxBonusDiscoveryDiffWorkers`, `maxBonusDiscoveryDiffTurns`, `continuing_investigate_action`, `continuing_attack_action`, `continuing_hide_action`, `continuing_claim_action`, `continuing_attack_location_action`, `continuing_defend_location_action`
+Clés : `MINROLL`, `MAXROLL`, `PASSIVEVAL`, `ENQUETE_ZONE_BONUS`, `ATTACK_ZONE_BONUS`, `DEFENCE_ZONE_BONUS`, `HIDE_ENQUETE_FLAT_BONUS`, `HIDE_DEFENCE_FLAT_BONUS`, `DEFEND_LOCATION_DEFENCE_FLAT_BONUS`, `passiveInvestigateActions`, `activeInvestigateActions`, `passiveAttackActions`, `activeAttackActions`, `passiveDefenceActions`, `activeDefenceActions`, `investigateActionsList`, `locationSearchActionsList`, `zoneHolderSearchActionsList`, `investigateOrder`, `REPORTDIFF0`, `REPORTDIFF1`, `REPORTDIFF2`, `REPORTDIFF3`, `LOCATIONNAMEDIFF`, `LOCATIONINFORMATIONDIFF`, `LOCATIONARTEFACTSDIFF`, `ATTACKDIFF0`, `ATTACKDIFF1`, `attackTimeWindow`, `canAttackNetwork`, `RIPOSTACTIVE`, `RIPOSTDIFF`, `LIMIT_ATTACK_BY_ZONE`, `baseDiscoveryDiff`, `baseDiscoveryDiffAddPowers`, `baseDiscoveryDiffAddWorkers`, `baseDiscoveryDiffAddTurns`, `maxBonusDiscoveryDiffPowers`, `maxBonusDiscoveryDiffWorkers`, `maxBonusDiscoveryDiffTurns`, `continuing_investigate_action`, `continuing_attack_action`, `continuing_hide_action`, `continuing_claim_action`, `continuing_attack_location_action`, `continuing_defend_location_action`
 
 ### `claim` — Revendications de zone (claimMode)
 
@@ -258,7 +258,7 @@ Cette section couvre les clés qui pilotent les calculs partagés entre tous les
 
 Les six clés suivantes ne pilotent **que le calcul des valeurs** `enquete_val`, `attack_val` et `defence_val` de chaque agent en début de tour. Pour chaque axe (enquête, attaque, défense), l'`action_choice` choisi par l'agent détermine si la valeur correspondante est obtenue par un **jet de dé aléatoire** (action listée comme `active`) ou par la **valeur fixe `PASSIVEVAL`** (action listée comme `passive`). Une action absente des deux listes d'un axe donne `0` sur cet axe.
 
-> **Important :** ces listes ne déterminent **pas** quels agents effectuent réellement une enquête, une attaque ou une défense — ces comportements sont pilotés par d'autres clés. Par exemple, la recherche d'agents ennemis n'est exécutée que pour les `action_choice` listés dans **`investigateActionsList`** (= `'passive','investigate','defend_location'`). Cette clé est indépendante des six listes ci-dessous.
+> **Important :** ces listes ne déterminent **pas** quels agents effectuent réellement une enquête, une attaque ou une défense — ces comportements sont pilotés par d'autres clés. Par exemple, la recherche d'agents ennemis n'est exécutée que pour les `action_choice` listés dans **`investigateActionsList`** (= `'passive','investigate','defend_location'`). Cette clé est indépendante des six listes ci-dessous, comme `locationSearchActionsList` et `zoneHolderSearchActionsList`.
 
 - **`passiveInvestigateActions`** (= `'passive','attack','captured','hide','attack_location','defend_location'`) — Actions dont la valeur d'enquête est `PASSIVEVAL`. Les deux actions de lieu y figurent, ce qui donne à leurs agents un `enquete_val` réel — c'est lui qui sert d'initiative au combat de lieu.
 - **`activeInvestigateActions`** (= `'investigate','claim'`) — Actions dont la valeur d'enquête est tirée aléatoirement entre `MINROLL` et `MAXROLL` inclus.
@@ -275,7 +275,13 @@ Format attendu : chaîne SQL `'action1','action2',...` avec apostrophes incluses
 
 **`LOCATIONNAMEDIFF`** (= 0), **`LOCATIONINFORMATIONDIFF`** (= 1), **`LOCATIONARTEFACTSDIFF`** (= 2) — Seuils de différence `enquete_val − discovery_diff` pour les niveaux de découverte d'un lieu secret : nom du lieu, description / informations secrètes, présence d'artefacts récupérables. Augmenter ces seuils rend les enquêtes de zone moins rentables.
 
-> **Important :** la recherche d'information (rapports d'enquête sur agents ennemis et découverte de lieux secrets) n'est effectuée que pour les actions listées dans **`investigateActionsList`** (= `'passive','investigate','defend_location'`). Le filtre est appliqué dans `mechanics/investigateMechanic.php` (agents) et `mechanics/locationSearchMechanic.php` (lieux).
+Trois clés disent quelles actions font quelle recherche. Elles sont indépendantes l'une de l'autre :
+
+- **`investigateActionsList`** (= `'passive','investigate','defend_location'`) — les agents ennemis de la zone (`investigateMechanic`).
+- **`locationSearchActionsList`** (= `'passive','investigate'`) — les lieux secrets de la zone (`getLocationSearcherComparisons`). Un défenseur n'en découvre pas. La valeur `'investigate'` réserve la découverte des lieux à l'enquête active.
+- **`zoneHolderSearchActionsList`** (= `'passive','investigate','defend_location'`) — le réseau qui tient la zone (`zoneHolderSearchMechanic`), même dans une zone sans aucun lieu. Il est écrit dans « Changements » et rappelé en haut de « Mes investigations » et de « Mes recherches ». Son numéro est donné quand `enquete_val` dépasse la défense de la zone, le nom de sa faction avec une marge de plus de 2.
+
+> **Important :** une clé absente, vide ou sans action valide retombe sur `'passive','investigate'`. Une partie dont la configuration n'a pas `zoneHolderSearchActionsList` ne donne donc pas le détenteur aux défenseurs, tant que la clé n'est pas ajoutée. De même, réduire `investigateActionsList` ne réduit que la recherche d'agents : les deux autres clés se règlent à part.
 
 ### Réduction de la redondance des rapports d'enquête
 
@@ -482,7 +488,7 @@ Le principe est simple : une configuration cassée dégrade la règle concernée
 - `showZoneSelect` (`zones/functions.php`) — dropdown de zones dans `workers/new.php`, `workers/view.php`, `workers/viewAll.php`, `controllers/view.php`, etc.
 - `zones/view.php` — page publique des zones (`div.box` par zone).
 
-Les moteurs de fin de tour (`claimMechanic`, `attackMechanic`, `investigateMechanic`, `locationSearchMechanic`, `ressourceGainMechanic`) traitent toutes les zones **sans filtre** : les règles `zone_name`-based et les gains conditionnels calculent silencieusement pour les zones cachées. Les rapports (`workers/view.php`, `controllers/view.php`) exposent les informations que le joueur possède déjà par une voie légitime (agent présent, CKL/CKE, gift-info reçue) — pas de filtre supplémentaire.
+Les moteurs de fin de tour (`claimMechanic`, `attackMechanic`, `investigateMechanic`, `zoneHolderSearchMechanic`, `locationSearchMechanic`, `ressourceGainMechanic`) traitent toutes les zones **sans filtre** : les règles `zone_name`-based et les gains conditionnels calculent silencieusement pour les zones cachées. Les rapports (`workers/view.php`, `controllers/view.php`) exposent les informations que le joueur possède déjà par une voie légitime (agent présent, CKL/CKE, gift-info reçue) — pas de filtre supplémentaire.
 
 **Garde-fou complémentaire :** `createBase` (`controllers/functions.php`) refuse la création d'une base dans une zone cachée non visible par le contrôleur (protection contre les URL forgées), avant même de dépenser les ressources. Le message affiché est `Zone non accessible.`.
 
@@ -884,7 +890,7 @@ Ordre des étapes liées aux ressources :
    4. Application des règles `gain_rules` avec `timing="before_claim"`.
 2. Étapes intermédiaires : `calculateVals` → `attackMechanic` → `recalculateBaseZoneDefence` → `locationAttackMechanic` → `claimMechanic`.
 3. **`ressourceGainAfterClaim`** : application des règles `gain_rules` avec `timing="after_claim"`.
-4. Étapes restantes : `investigateMechanic`, `locationSearchMechanic`, etc.
+4. Étapes restantes : `investigateMechanic`, `zoneHolderSearchMechanic`, `locationSearchMechanic`, etc.
 
 ### Page « Ressources » et don entre factions
 
